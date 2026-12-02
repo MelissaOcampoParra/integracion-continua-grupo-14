@@ -1,0 +1,85 @@
+# Pipeline de Travis CI: replica el flujo del Jenkinsfile
+# (build de imágenes -> levantar stack -> esperar /health -> tests Postman -> limpieza).
+#
+# Variables requeridas en travis-ci.com (Settings -> Environment Variables, ocultas en el log):
+#   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+os: linux
+dist: jammy
+language: minimal
+
+services:
+  - docker
+
+# Solo construir estas ramas (y los PRs hacia ellas) para no gastar créditos.
+branches:
+  only:
+    - master
+    - entrega-3
+
+env:
+  global:
+    - PATH="$HOME/.local/bin:$PATH"
+
+before_install:
+  # Docker Compose v2: si la imagen de Travis no trae el plugin, se instala.
+  - |
+    if ! docker compose version >/dev/null 2>&1; then
+      echo "Instalando plugin docker compose v2..."
+      mkdir -p "$HOME/.docker/cli-plugins"
+      curl -fsSL "https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64" \
+        -o "$HOME/.docker/cli-plugins/docker-compose"
+      chmod +x "$HOME/.docker/cli-plugins/docker-compose"
+    fi
+  - docker version
+  - docker compose version
+  # Postman CLI (mismo instalador que usa el Jenkinsfile)
+  - curl -o- "https://dl-cli.pstmn.io/install/unix.sh" | sh
+  - postman --version
+  # .env.ci a partir de las variables secretas de Travis
+  # Se usa un subshell ( ... ) para que "exit" no termine la sesión de Travis.
+  - |
+    (
+    if [ -z "$POSTGRES_USER" ] || [ -z "$POSTGRES_PASSWORD" ] || [ -z "$POSTGRES_DB" ]; then
+      echo "ERROR: faltan POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB en la configuración de Travis."
+      exit 1
+    fi
+    {
+      echo "POSTGRES_USER=$POSTGRES_USER"
+      echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+      echo "POSTGRES_DB=$POSTGRES_DB"
+      echo "DB_HOST=db"
+      echo "DB_PORT=5432"
+      echo "API_PORT=3000"
+    } > .env.ci
+    )
+
+script:
+  - docker compose --env-file .env.ci build
+  - docker compose --env-file .env.ci up -d
+  # Esperar a que la API (y la DB) estén listas
+  - |
+    (
+    for i in $(seq 1 30); do
+      if curl -fs http://localhost:3000/health; then
+        echo ""
+        echo "API healthy"
+        break
+      fi
+      if [ "$i" -eq 30 ]; then
+        echo "API did not become healthy in time"
+        docker compose --env-file .env.ci logs
+        exit 1
+      fi
+      echo "Waiting for API... ($i/30)"
+      sleep 2
+    done
+    )
+  # Tests de la API con la colección Postman; en Travis la API está en localhost
+  - |
+    postman collection run "postman/collections/Tasks API" \
+      -e "postman/environments/CI.environment.yaml" \
+      --env-var "baseUrl=http://localhost:3000"
+
+after_script:
+  - docker compose --env-file .env.ci down -v || true
+  - rm -f .env.ci

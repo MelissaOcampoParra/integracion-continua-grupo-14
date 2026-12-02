@@ -1,5 +1,7 @@
 # Integración Continua - Grupo 14
 
+[![Build Status](https://app.travis-ci.com/kevin-manzano/integracion-continua-grupo-14.svg?branch=master)](https://app.travis-ci.com/kevin-manzano/integracion-continua-grupo-14)
+
 Proyecto que usa dos contenedores Docker los cuales se comunican entre si:
 
 - **api**: servicio backend en Node.js + Express
@@ -84,3 +86,23 @@ Para eliminar también los datos persistidos de la base de datos:
 ```bash
 docker compose down -v
 ```
+
+## Integración continua
+
+El proyecto se valida automáticamente con dos herramientas que ejecutan el mismo flujo:
+construir las imágenes, levantar el stack, esperar a que `/health` responda, correr la
+colección de Postman (`postman/collections/Tasks API`) y bajar los contenedores.
+
+| Herramienta | Archivo        | URL de la API en los tests        |
+|-------------|----------------|-----------------------------------|
+| Jenkins     | `Jenkinsfile`  | `http://host.docker.internal:3000` |
+| Travis CI   | `.travis.yml`  | `http://localhost:3000` (vía `--env-var baseUrl=...`) |
+
+### Configuración de Travis CI
+
+1. Instalar la app de Travis CI en el repositorio de GitHub y habilitarlo en [app.travis-ci.com](https://app.travis-ci.com).
+2. En *More options → Settings → Environment Variables* crear (con "Display value in build log" desactivado):
+   - `POSTGRES_USER`
+   - `POSTGRES_PASSWORD`
+   - `POSTGRES_DB`
+3. Hacer push a `master` o `entrega-3`: Travis ejecuta el pipeline definido en `.travis.yml`.
