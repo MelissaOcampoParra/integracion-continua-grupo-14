@@ -93,10 +93,33 @@ El proyecto se valida automáticamente con dos herramientas que ejecutan el mism
 construir las imágenes, levantar el stack, esperar a que `/health` responda, correr la
 colección de Postman (`postman/collections/Tasks API`) y bajar los contenedores.
 
-| Herramienta | Archivo        | URL de la API en los tests        |
-|-------------|----------------|-----------------------------------|
-| Jenkins     | `Jenkinsfile`  | `http://host.docker.internal:3000` |
-| Travis CI   | `.travis.yml`  | `http://localhost:3000` (vía `--env-var baseUrl=...`) |
+| Herramienta    | Archivo                    | URL de la API en los tests        |
+|----------------|----------------------------|-----------------------------------|
+| Jenkins        | `Jenkinsfile`              | `http://host.docker.internal:3000` |
+| Travis CI      | `.travis.yml`              | `http://localhost:3000` (vía `--env-var baseUrl=...`) |
+| GitHub Actions | `.github/workflows/ci.yml` | `http://localhost:3000` (vía `--env-var baseUrl=...`) |
+
+### Jenkins local (Docker)
+
+La carpeta `jenkins/` levanta un Jenkins LTS (JDK 21) ya configurado mediante
+Configuration as Code: usuario administrador, credenciales `ci-postgres-*` y el job
+`integracion-continua-grupo-14` que ejecuta el `Jenkinsfile` de este repositorio.
+
+```bash
+docker compose down            # libera el puerto 3000 y los nombres api/db
+cd jenkins
+docker compose up -d --build   # http://localhost:8080  (admin / admin123)
+```
+
+Luego, en Jenkins: job `integracion-continua-grupo-14` → *Build Now*.
+
+### GitHub Actions (alternativa gratuita a Travis CI y Codeship)
+
+Travis CI exige un plan de pago para ejecutar builds y Codeship fue descontinuado por
+CloudBees el 31 de enero de 2026. El workflow `.github/workflows/ci.yml` cubre ambos roles:
+
+- **ci**: mismo flujo del `.travis.yml` (build, stack, `/health`, colección Postman).
+- **cd**: en cada push a `master` publica las imágenes `api` y `db` en GitHub Container Registry (`ghcr.io`).
 
 ### Configuración de Travis CI
 

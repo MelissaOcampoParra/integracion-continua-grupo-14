@@ -1,0 +1,120 @@
+# Pipeline de GitHub Actions (alternativa gratuita a Travis CI y Codeship).
+#   ci: build de imágenes -> levantar stack -> esperar /health -> tests Postman -> limpieza
+#   cd: publica las imágenes api y db en GitHub Container Registry (ghcr.io)
+#
+# Secrets opcionales (Settings -> Secrets and variables -> Actions):
+#   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+# Si no existen se usan credenciales de prueba, válidas solo dentro del runner.
+name: CI/CD
+
+on:
+  push:
+    branches: [master, entrega-3]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    name: Build y pruebas (Docker Compose + Postman)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_USER: ${{ secrets.POSTGRES_USER || 'appuser' }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD || 'apppassword' }}
+      POSTGRES_DB: ${{ secrets.POSTGRES_DB || 'appdb' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Versiones de Docker
+        run: |
+          docker version
+          docker compose version
+
+      - name: Crear .env.ci
+        run: |
+          {
+            echo "POSTGRES_USER=$POSTGRES_USER"
+            echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+            echo "POSTGRES_DB=$POSTGRES_DB"
+            echo "DB_HOST=db"
+            echo "DB_PORT=5432"
+            echo "API_PORT=3000"
+          } > .env.ci
+
+      - name: Build de imágenes
+        run: docker compose --env-file .env.ci build
+
+      - name: Levantar stack
+        run: docker compose --env-file .env.ci up -d
+
+      - name: Esperar a que la API esté lista
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:3000/health; then
+              echo ""
+              echo "API healthy"
+              exit 0
+            fi
+            echo "Waiting for API... ($i/30)"
+            sleep 2
+          done
+          echo "API did not become healthy in time"
+          exit 1
+
+      - name: Instalar Postman CLI
+        run: |
+          curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sudo sh
+          postman --version
+
+      - name: Pruebas de la API (Postman)
+        run: |
+          postman collection run "postman/collections/Tasks API" \
+            -e "postman/environments/CI.environment.yaml" \
+            --env-var "baseUrl=http://localhost:3000"
+
+      - name: Logs de los contenedores
+        if: failure()
+        run: docker compose --env-file .env.ci logs
+
+      - name: Bajar stack
+        if: always()
+        run: |
+          docker compose --env-file .env.ci down -v || true
+          rm -f .env.ci
+
+  cd:
+    name: Publicar imágenes en GHCR
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service: [api, db]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login en GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Nombre de la imagen
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build y push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.service }}
+          push: true
+          tags: |
+            ${{ steps.img.outputs.name }}:latest
+            ${{ steps.img.outputs.name }}:${{ github.sha }}

@@ -1,0 +1,29 @@
+# Levanta Jenkins en un contenedor que usa el Docker del anfitrión (socket montado)
+name: jenkins-grupo-14
+
+services:
+  jenkins:
+    build: .
+    container_name: jenkins
+    restart: unless-stopped
+    # root para poder usar /var/run/docker.sock del anfitrión
+    user: root
+    environment:
+      JENKINS_ADMIN_USER: ${JENKINS_ADMIN_USER:-admin}
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:-admin123}
+      CI_POSTGRES_USER: ${CI_POSTGRES_USER:-appuser}
+      CI_POSTGRES_PASSWORD: ${CI_POSTGRES_PASSWORD:-apppassword}
+      CI_POSTGRES_DB: ${CI_POSTGRES_DB:-appdb}
+      REPO_URL: ${REPO_URL:-https://github.com/kevin-manzano/integracion-continua-grupo-14.git}
+      REPO_BRANCH: ${REPO_BRANCH:-master}
+    ports:
+      - "8080:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    # En Linux host.docker.internal no existe por defecto
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  jenkins_home:

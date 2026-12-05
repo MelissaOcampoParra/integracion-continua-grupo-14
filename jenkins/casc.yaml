@@ -1,0 +1,45 @@
+# Configuración como código: usuario admin, credenciales de la DB y job del pipeline
+jenkins:
+  systemMessage: "Jenkins - Integración Continua Grupo 14"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_USER}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy: loggedInUsersCanDoAnything
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: "ci-postgres-user"
+              secret: "${CI_POSTGRES_USER}"
+          - string:
+              scope: GLOBAL
+              id: "ci-postgres-password"
+              secret: "${CI_POSTGRES_PASSWORD}"
+          - string:
+              scope: GLOBAL
+              id: "ci-postgres-db"
+              secret: "${CI_POSTGRES_DB}"
+
+jobs:
+  - script: >
+      pipelineJob('integracion-continua-grupo-14') {
+        description('Build de imágenes, levantar api + db, esperar /health y correr la colección Postman')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('${REPO_URL}') }
+                branch('*/${REPO_BRANCH}')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
